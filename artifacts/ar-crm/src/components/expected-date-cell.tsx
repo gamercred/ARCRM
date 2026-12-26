@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
 import { logAudit } from "@/lib/audit";
+import { toast } from "@/hooks/use-toast";
 
 function fmtUS(iso: string): string {
   if (!iso) return "—";
@@ -50,7 +51,7 @@ export function ExpectedDateCell({ invoice, editable = true }: { invoice: any; e
         .update({ expected_payment_date: newVal || null })
         .eq("id", invoice.id);
       if (error) {
-        alert("Could not save: " + error.message);
+        toast({ variant: "destructive", title: "Could not save date", description: error.message });
         setValue(prev);
         return;
       }
@@ -58,7 +59,7 @@ export function ExpectedDateCell({ invoice, editable = true }: { invoice: any; e
       qc.invalidateQueries({ queryKey: ["invoices"] });
       qc.invalidateQueries({ queryKey: ["all-invoices"] });
     } catch (e: any) {
-      alert("Could not save: " + (e?.message || e));
+      toast({ variant: "destructive", title: "Could not save date", description: e?.message || String(e) });
       setValue(prev);
     } finally {
       setSaving(false);

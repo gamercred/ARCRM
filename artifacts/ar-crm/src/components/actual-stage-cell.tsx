@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
 import { logAudit } from "@/lib/audit";
+import { toast } from "@/hooks/use-toast";
 
 export const STAGE_OPTIONS = [
   "Sales Copied in the email",
@@ -36,7 +37,7 @@ export function ActualStageCell({ invoice, editable = true }: { invoice: any; ed
     }
     setSaving(false);
     if (error) {
-      alert("Could not save: " + error.message);
+      toast({ variant: "destructive", title: "Could not save stage", description: error.message });
       setValue(prev);
     }
   }

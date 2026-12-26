@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
 import { logAudit } from "@/lib/audit";
+import { toast } from "@/hooks/use-toast";
 
 export const STATUS_OPTIONS = [
   "PO Issue",
@@ -36,7 +37,7 @@ export function StatusCell({ invoice, editable = true }: { invoice: any; editabl
     }
     setSaving(false);
     if (error) {
-      alert("Could not save status: " + error.message);
+      toast({ variant: "destructive", title: "Could not save status", description: error.message });
       setValue(prev);
     }
   }

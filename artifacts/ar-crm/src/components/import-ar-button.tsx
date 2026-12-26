@@ -1,19 +1,31 @@
 import { useRef, useState } from "react";
 import * as XLSX from "xlsx";
+import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
+import { toast } from "@/hooks/use-toast";
+import { btnPrimary, btnSecondary } from "@/components/page-kit";
 
 export function ImportArButton() {
+  const qc = useQueryClient();
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
 
-  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+  function onFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) {
-      alert("Import failed: File exceeds 10 MB limit.");
+      toast({ variant: "destructive", title: "File too large", description: "Import file exceeds 10 MB limit." });
       if (inputRef.current) inputRef.current.value = "";
       return;
     }
+    setPendingFile(file);
+  }
+
+  async function confirmImport() {
+    const file = pendingFile;
+    if (!file) return;
+    setPendingFile(null);
     setBusy(true);
     try {
       const buf = await file.arrayBuffer();
@@ -44,14 +56,12 @@ export function ImportArButton() {
           String(r["Txn currency"] || "").toLowerCase() !== "total",
       );
 
-      // Preserve analyst-entered Status + Comments (matched by invoice number)
       const existing = await supabase.from("invoices").select("invoice_number, status, comments");
       if (existing.error) throw new Error("Reading existing: " + existing.error.message);
       const preserve = new Map<string, { status: any; comments: any }>();
       for (const e of existing.data || [])
         preserve.set(String(e.invoice_number), { status: e.status, comments: e.comments });
 
-      // Replace-all
       let del = await supabase.from("invoices").delete().neq("id", "__none__");
       if (del.error) throw new Error("Clearing invoices: " + del.error.message);
       del = await supabase.from("analysts").delete().neq("id", 0);
@@ -101,12 +111,13 @@ export function ImportArButton() {
       const insInv = await supabase.from("invoices").insert(invoiceRows);
       if (insInv.error) throw new Error("Inserting invoices: " + insInv.error.message);
 
-      alert(
-        `Imported ${invoiceRows.length} invoices and ${collectors.length} collectors. Analyst Status/Comments preserved. Reloading...`,
-      );
-      window.location.reload();
+      await qc.invalidateQueries();
+      toast({
+        title: "AR Sheet Imported",
+        description: `${invoiceRows.length} invoices and ${collectors.length} collectors synced. Status & comments preserved.`,
+      });
     } catch (err: any) {
-      alert("Import failed: " + (err?.message || err));
+      toast({ variant: "destructive", title: "Import failed", description: err?.message || String(err) });
     } finally {
       setBusy(false);
       if (inputRef.current) inputRef.current.value = "";
@@ -119,16 +130,39 @@ export function ImportArButton() {
         ref={inputRef}
         type="file"
         accept=".xlsx,.xls"
-        onChange={handleFile}
+        onChange={onFileSelected}
         style={{ display: "none" }}
       />
-      <button
-        onClick={() => inputRef.current?.click()}
-        disabled={busy}
-        className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium disabled:opacity-50"
-      >
+      <button onClick={() => inputRef.current?.click()} disabled={busy} className={btnPrimary}>
         {busy ? "Importing..." : "Import AR Sheet"}
       </button>
+
+      {pendingFile && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+          <div className="bg-card border border-border rounded-xl w-full max-w-md p-5 shadow-2xl space-y-4">
+            <div>
+              <h3 className="text-sm font-semibold">Replace AR Dataset?</h3>
+              <p className="text-xs text-muted-foreground mt-1">
+                Importing <span className="font-mono text-foreground">{pendingFile.name}</span> will replace current open invoices and collectors while preserving analyst Status and Comments.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => {
+                  setPendingFile(null);
+                  if (inputRef.current) inputRef.current.value = "";
+                }}
+                className={btnSecondary}
+              >
+                Cancel
+              </button>
+              <button onClick={confirmImport} className={btnPrimary}>
+                Confirm Import
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </>
   );
 }

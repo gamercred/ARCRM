@@ -1,19 +1,11 @@
-import { Link, useLocation } from "wouter";
-import { useState } from "react";
+import { useLocation } from "wouter";
 import { ImportArButton } from "@/components/import-ar-button";
-import { AnalystPicker } from "@/components/analyst-picker";
-import { StatusCell } from "@/components/status-cell";
-import { ColumnFilter } from "@/components/column-filter";
-import { ActualStageCell } from "@/components/actual-stage-cell";
-import { useGetDashboardSummary, useGetDashboardAging, useListInvoices, ListInvoicesStatus, useListAnalysts } from "@/lib/supabase-hooks";
+import { PageHeader } from "@/components/page-kit";
+import { useGetDashboardSummary, useGetDashboardAging } from "@/lib/supabase-hooks";
 import { CashProjection } from "@/components/cash-projection";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatCurrency, formatDate } from "@/lib/format";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Badge } from "@/components/ui/badge";
 import { AlertTriangle, TrendingDown, Clock, FileCheck } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -27,11 +19,11 @@ function KpiCard({ label, value, sub, color, icon: Icon }: {
   return (
     <Card className="bg-card">
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-        <CardTitle className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{label}</CardTitle>
+        <CardTitle className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">{label}</CardTitle>
         {Icon && <Icon className={cn("w-4 h-4", color ?? "text-muted-foreground")} />}
       </CardHeader>
       <CardContent>
-        <div className={cn("text-2xl font-bold font-mono", color)}>{value}</div>
+        <div className={cn("text-2xl font-bold font-mono tabular-nums", color)}>{value}</div>
         {sub && <p className="text-xs text-muted-foreground mt-1">{sub}</p>}
       </CardContent>
     </Card>
@@ -43,98 +35,25 @@ export default function Dashboard() {
   const { data: summary, isLoading: isLoadingSummary } = useGetDashboardSummary();
   const { data: aging, isLoading: isLoadingAging } = useGetDashboardAging();
 
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<ListInvoicesStatus | "all">("all");
-  const [analystId, setAnalystId] = useState<string>("all");
-  const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(null);
-  const [colFilters, setColFilters] = useState<Record<string, string>>({});
-  const [sort, setSort] = useState<{ key: string; dir: "asc" | "desc" } | null>(null);
-  const [capsuleFilter, setCapsuleFilter] = useState<string | null>(null);
-
-  const { data: invoicesData, isLoading: isLoadingInvoices } = useListInvoices({
-    search: search || undefined,
-    status: status !== "all" ? status as ListInvoicesStatus : undefined,
-    analystId: analystId !== "all" ? Number(analystId) : undefined,
-    pageSize: 100000,
-  });
-
-  const { data: analysts } = useListAnalysts();
-
-  const COLS: { key: string; label: string; get: (i: any) => any }[] = [
-    { key: "customerId", label: "Customer ID", get: (i) => i.customerId },
-    { key: "customerName", label: "Customer Name", get: (i) => i.customerName },
-    { key: "invoiceNumber", label: "Invoice #", get: (i) => i.invoiceNumber },
-    { key: "issueDate", label: "Invoice Date", get: (i) => formatDate(i.issueDate) },
-    { key: "dueDate", label: "Due Date", get: (i) => formatDate(i.dueDate) },
-    { key: "txnCurrency", label: "Txn Ccy", get: (i) => i.txnCurrency },
-    { key: "txnAmount", label: "Txn Amount", get: (i) => i.txnAmount },
-    { key: "daysAged", label: "Days Aged", get: (i) => i.daysAged },
-    { key: "amount", label: "Total Open (USD)", get: (i) => i.amount },
-    { key: "analystName", label: "Collector", get: (i) => i.analystName },
-    { key: "category", label: "Category", get: (i) => i.category },
-    { key: "invoiceStage", label: "Invoice Stage", get: (i) => i.invoiceStage },
-    { key: "actualInvoiceStage", label: "Actual Invoice Stage", get: (i) => i.actualInvoiceStage },
-    { key: "manualStatus", label: "Status", get: (i) => i.manualStatus },
-  ];
-  const rawInvoices = invoicesData?.invoices ?? [];
-  const distinctVals: Record<string, string[]> = {};
-  for (const c of COLS) {
-    const set = new Set<string>();
-    for (const inv of rawInvoices) set.add(String(c.get(inv) ?? ""));
-    distinctVals[c.key] = Array.from(set).sort();
-  }
-  const CAPSULE_STATUSES: Record<string, string[]> = {
-    disputed: ["PO Issue", "Billing Issue", "Disputed Billing"],
-    ptp: ["P2P (Promise to Pay)", "In-Transit Payment"],
-    intransit: ["In-Transit Payment"],
-  };
-  const filteredInvoices = rawInvoices.filter((inv: any) => {
-    const colOk = COLS.every((c) => {
-      const f = colFilters[c.key] || "";
-      return !f || String(c.get(inv) ?? "") === f;
-    });
-    if (!colOk) return false;
-    if (capsuleFilter) {
-      const set = CAPSULE_STATUSES[capsuleFilter] || [];
-      if (!set.includes(String(inv.manualStatus ?? ""))) return false;
-    }
-    return true;
-  });
-  const sortedInvoices = [...filteredInvoices];
-  if (sort && (sort.key === "daysAged" || sort.key === "amount")) {
-    const col = COLS.find((c) => c.key === sort.key);
-    if (col) {
-      sortedInvoices.sort((a, b) => {
-        const av = Number(col.get(a) ?? 0);
-        const bv = Number(col.get(b) ?? 0);
-        return sort.dir === "asc" ? av - bv : bv - av;
-      });
-    }
-  }
-
   const totalAr = summary?.totalOutstanding ?? 0;
 
   const agingBuckets = [
-    { label: "Not Due", data: aging?.notDue, color: "text-slate-400", bar: "bg-slate-500" },
-    { label: "Current", data: aging?.current, color: "text-emerald-400", bar: "bg-emerald-500" },
-    { label: "1–30 Days", data: aging?.overdue1to30, color: "text-yellow-400", bar: "bg-yellow-500" },
-    { label: "31–60 Days", data: aging?.overdue31to60, color: "text-orange-400", bar: "bg-orange-500" },
-    { label: "61–90 Days", data: aging?.overdue61to90, color: "text-red-400", bar: "bg-red-500" },
-    { label: "90+ Days", data: aging?.overdue90plus, color: "text-rose-500", bar: "bg-rose-600" },
+    { label: "Not Due", data: aging?.notDue, color: "text-slate-600", bar: "bg-slate-500" },
+    { label: "Current", data: aging?.current, color: "text-emerald-600", bar: "bg-emerald-500" },
+    { label: "1–30 Days", data: aging?.overdue1to30, color: "text-amber-600", bar: "bg-amber-500" },
+    { label: "31–60 Days", data: aging?.overdue31to60, color: "text-orange-600", bar: "bg-orange-500" },
+    { label: "61–90 Days", data: aging?.overdue61to90, color: "text-red-600", bar: "bg-red-500" },
+    { label: "90+ Days", data: aging?.overdue90plus, color: "text-rose-700", bar: "bg-rose-600" },
   ];
 
   return (
     <div className="p-6 space-y-6 w-full">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold tracking-tight">AR Dashboard</h1>
-        <div className="flex items-center gap-3">
-          <AnalystPicker />
-          <ImportArButton />
-          <div className="text-xs text-muted-foreground">
-            As of {formatDate(new Date().toISOString())}
-          </div>
-        </div>
-      </div>
+      <PageHeader
+        eyebrow="Overview"
+        title="AR Dashboard"
+        subtitle={`Portfolio health & aging exposure · As of ${formatDate(new Date().toISOString())}`}
+        actions={<ImportArButton />}
+      />
 
       {/* KPI Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -155,30 +74,30 @@ export default function Dashboard() {
           label="DSO"
           value={isLoadingSummary ? <Skeleton className="h-7 w-16" /> : `${summary?.dso ?? 0} days`}
           sub="Days Sales Outstanding"
-          color={summary && summary.dso > 45 ? "text-orange-400" : "text-emerald-400"}
+          color={summary && summary.dso > 45 ? "text-orange-600" : "text-emerald-600"}
           icon={Clock}
         />
         <div className="grid grid-cols-2 gap-2 col-span-2 lg:col-span-1">
-          <Card onClick={() => navigate("/receivables?capsule=disputed")} className={"bg-card cursor-pointer transition " + (capsuleFilter === "disputed" ? "ring-2 ring-amber-400" : "hover:bg-muted/40")}>
+          <Card onClick={() => navigate("/receivables?capsule=disputed")} className="bg-card cursor-pointer transition hover:border-amber-500/50">
             <CardContent className="p-3">
-              <div className="text-xs font-medium text-muted-foreground uppercase tracking-wider flex items-center gap-1">
-                <AlertTriangle className="w-3 h-3 text-amber-400" /> Disputed
+              <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1">
+                <AlertTriangle className="w-3 h-3 text-amber-600" /> Disputed
               </div>
-              <div className="text-2xl font-bold font-mono text-amber-400 mt-1">
+              <div className="text-2xl font-bold font-mono tabular-nums text-amber-600 mt-1">
                 {isLoadingSummary ? <Skeleton className="h-5 w-12" /> : summary?.disputedCount ?? 0}
               </div>
-              <div className="text-xs text-muted-foreground mt-1">{isLoadingSummary ? "—" : formatCurrency(summary?.disputedAmount ?? 0)}</div>
+              <div className="text-xs text-muted-foreground mt-1 font-mono tabular-nums">{isLoadingSummary ? "—" : formatCurrency(summary?.disputedAmount ?? 0)}</div>
             </CardContent>
           </Card>
-          <Card onClick={() => navigate("/receivables?capsule=ptp")} className={"bg-card cursor-pointer transition " + (capsuleFilter === "ptp" ? "ring-2 ring-cyan-400" : "hover:bg-muted/40")}>
+          <Card onClick={() => navigate("/receivables?capsule=ptp")} className="bg-card cursor-pointer transition hover:border-sky-500/50">
             <CardContent className="p-3">
-              <div className="text-xs font-medium text-muted-foreground uppercase tracking-wider flex items-center gap-1">
-                <FileCheck className="w-3 h-3 text-cyan-400" /> PTP / In-Transit
+              <div className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1">
+                <FileCheck className="w-3 h-3 text-sky-600" /> PTP / Transit
               </div>
-              <div className="text-2xl font-bold font-mono text-cyan-400 mt-1">
+              <div className="text-2xl font-bold font-mono tabular-nums text-sky-600 mt-1">
                 {isLoadingSummary ? <Skeleton className="h-5 w-12" /> : (summary?.ptpCount ?? 0) + (summary?.inTransitCount ?? 0)}
               </div>
-              <div className="text-xs text-muted-foreground mt-1">{isLoadingSummary ? "—" : formatCurrency((summary?.ptpAmount ?? 0) + (summary?.inTransitAmount ?? 0))}</div>
+              <div className="text-xs text-muted-foreground mt-1 font-mono tabular-nums">{isLoadingSummary ? "—" : formatCurrency((summary?.ptpAmount ?? 0) + (summary?.inTransitAmount ?? 0))}</div>
             </CardContent>
           </Card>
         </div>
@@ -187,7 +106,7 @@ export default function Dashboard() {
       {/* Aging Breakdown */}
       <Card className="bg-card">
         <CardHeader className="pb-3">
-          <CardTitle className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">AR Aging Breakdown</CardTitle>
+          <CardTitle className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">AR Aging Breakdown</CardTitle>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
@@ -195,18 +114,18 @@ export default function Dashboard() {
               const pct = totalAr > 0 && bucket.data ? Math.round((bucket.data.amount / totalAr) * 100) : 0;
               return (
                 <div key={bucket.label} className="space-y-2">
-                  <div className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">{bucket.label}</div>
+                  <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider">{bucket.label}</div>
                   {isLoadingAging ? (
                     <Skeleton className="h-5 w-20" />
                   ) : (
                     <>
-                      <div className={cn("text-base font-bold font-mono", bucket.color)}>
+                      <div className={cn("text-base font-bold font-mono tabular-nums", bucket.color)}>
                         {formatCurrency(bucket.data?.amount ?? 0)}
                       </div>
                       <div className="w-full bg-muted rounded-full h-1.5">
                         <div className={cn("h-1.5 rounded-full transition-all", bucket.bar)} style={{ width: `${pct}%` }} />
                       </div>
-                      <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+                      <div className="flex items-center justify-between text-[11px] text-muted-foreground font-mono">
                         <span>{bucket.data?.count ?? 0} inv</span>
                         <span>{pct}%</span>
                       </div>
@@ -219,8 +138,7 @@ export default function Dashboard() {
         </CardContent>
       </Card>
 
-<CashProjection />
-
+      <CashProjection />
     </div>
   );
 }

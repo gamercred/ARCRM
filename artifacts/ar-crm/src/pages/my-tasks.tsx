@@ -1,10 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
+import { PageHeader } from "@/components/page-kit";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { supabase } from "@/lib/supabase";
 import { useAllInvoices } from "@/lib/supabase-hooks";
+import { toast } from "@/hooks/use-toast";
 
-// Inbound emails section — switched off while Team Mailbox is disabled. Set to true to bring it back.
 const SHOW_INBOUND = false;
 
 function fmtUS(iso: string): string {
@@ -52,16 +54,25 @@ export default function MyTasks() {
 
   async function markReminderDone(id: number) {
     const { error } = await supabase.from("reminders").update({ done: true }).eq("id", id);
-    if (error) { alert("Could not update: " + error.message); return; }
+    if (error) {
+      toast({ variant: "destructive", title: "Could not update reminder", description: error.message });
+      return;
+    }
+    toast({ title: "Reminder marked done" });
     qc.invalidateQueries({ queryKey: ["reminders"] });
+    qc.invalidateQueries({ queryKey: ["reminders-count"] });
   }
+
   async function markEmailDone(id: number) {
     const { error } = await supabase.from("email_messages").update({ task_done: true }).eq("id", id);
-    if (error) { alert("Could not update: " + error.message); return; }
+    if (error) {
+      toast({ variant: "destructive", title: "Could not update email task", description: error.message });
+      return;
+    }
+    toast({ title: "Email task marked done" });
     qc.invalidateQueries({ queryKey: ["inbound-tasks"] });
   }
 
-  // map customer_id -> analyst name (from that customer's invoices)
   const custToAnalyst = new Map<string, string>();
   (Array.isArray(invoices) ? invoices : []).forEach((i: any) => {
     if (i.customerId && i.analystName && !custToAnalyst.has(String(i.customerId))) {
@@ -75,7 +86,6 @@ export default function MyTasks() {
   const dueToday = remList.filter((r: any) => r.remind_date === today);
   const upcoming = remList.filter((r: any) => r.remind_date > today);
 
-  // group inbound emails by analyst
   const inList = Array.isArray(inbound) ? inbound : [];
   const byAnalyst = new Map<string, any[]>();
   inList.forEach((m: any) => {
@@ -90,18 +100,24 @@ export default function MyTasks() {
     if (items.length === 0) return null;
     return (
       <div className="space-y-2">
-        <div className={"text-xs font-semibold uppercase tracking-wider " + tone}>{title} ({items.length})</div>
+        <div className={"text-[11px] font-semibold uppercase tracking-wider " + tone}>
+          {title} ({items.length})
+        </div>
         {items.map((r: any) => (
-          <div key={r.id} className="flex items-start gap-3 rounded border border-border bg-card p-3">
-            <div className="w-24 shrink-0 text-sm font-mono text-muted-foreground">{fmtUS(r.remind_date)}</div>
+          <div key={r.id} className="flex items-start gap-3 rounded-lg border border-border bg-card p-3">
+            <div className="w-24 shrink-0 text-xs font-mono text-muted-foreground pt-0.5">{fmtUS(r.remind_date)}</div>
             <div className="flex-1 min-w-0">
               <div className="text-sm">
-                <Link href={`/customer/${r.customer_id}`} className="text-primary hover:underline font-medium">{r.customer_name || r.customer_id}</Link>
-                {r.invoice_number && <span className="text-muted-foreground"> · Invoice {r.invoice_number}</span>}
+                <Link href={`/customer/${r.customer_id}`} className="text-primary hover:underline font-medium">
+                  {r.customer_name || r.customer_id}
+                </Link>
+                {r.invoice_number && <span className="text-muted-foreground font-mono text-xs"> · {r.invoice_number}</span>}
               </div>
-              {r.note && <div className="text-sm text-muted-foreground mt-0.5 break-words">{r.note}</div>}
+              {r.note && <div className="text-xs text-muted-foreground mt-0.5 break-words">{r.note}</div>}
             </div>
-            <button onClick={() => markReminderDone(r.id)} className="shrink-0 text-xs px-2 py-1 rounded border border-border hover:bg-muted/40">Mark done</button>
+            <button onClick={() => markReminderDone(r.id)} className="shrink-0 text-xs px-2.5 py-1 rounded-md border border-border hover:bg-muted/50 font-medium">
+              Mark done
+            </button>
           </div>
         ))}
       </div>
@@ -109,64 +125,71 @@ export default function MyTasks() {
   }
 
   return (
-    <div className="space-y-6 p-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">My Tasks</h1>
-        <p className="text-sm text-muted-foreground mt-1">Your follow-up reminders.</p>
-      </div>
+    <div className="space-y-6 p-6 w-full">
+      <PageHeader eyebrow="Collections" title="My Tasks" subtitle="Follow-up reminders synced across your portfolio" />
 
-      {SHOW_INBOUND && (<>
-      {/* Inbound emails */}
-      <Card className="bg-card">
-        <CardHeader className="pb-2"><CardTitle className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Inbound Emails · reply within 48h</CardTitle></CardHeader>
-        <CardContent className="space-y-5">
-          {inList.length === 0 ? (
-            <p className="text-sm text-muted-foreground py-4 text-center">No inbound emails to action. 🎉</p>
-          ) : (
-            analystGroups.map(([analyst, items]) => (
-              <div key={analyst} className="space-y-2">
-                <div className="text-xs font-semibold uppercase tracking-wider text-primary">{analyst} ({items.length})</div>
-                {items.map((m: any) => {
-                  const hrs = hoursLeft(m.sent_at);
-                  const overdueEmail = hrs < 0;
-                  return (
-                    <div key={m.id} className="flex items-start gap-3 rounded border border-border bg-card p-3">
-                      <div className="w-28 shrink-0">
-                        <div className={"text-xs font-semibold " + (overdueEmail ? "text-red-400" : hrs < 12 ? "text-amber-400" : "text-muted-foreground")}>
-                          {overdueEmail ? `${Math.abs(hrs)}h overdue` : `${hrs}h left`}
+      {SHOW_INBOUND && (
+        <Card className="bg-card">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Inbound Emails · reply within 48h</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-5">
+            {inList.length === 0 ? (
+              <p className="text-sm text-muted-foreground py-4 text-center">No inbound emails to action.</p>
+            ) : (
+              analystGroups.map(([analyst, items]) => (
+                <div key={analyst} className="space-y-2">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-primary">
+                    {analyst} ({items.length})
+                  </div>
+                  {items.map((m: any) => {
+                    const hrs = hoursLeft(m.sent_at);
+                    const overdueEmail = hrs < 0;
+                    return (
+                      <div key={m.id} className="flex items-start gap-3 rounded-lg border border-border bg-card p-3">
+                        <div className="w-28 shrink-0">
+                          <div className={"text-xs font-semibold " + (overdueEmail ? "text-red-600" : hrs < 12 ? "text-amber-600" : "text-muted-foreground")}>
+                            {overdueEmail ? `${Math.abs(hrs)}h overdue` : `${hrs}h left`}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground mt-0.5">
+                            {new Date(m.sent_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                          </div>
                         </div>
-                        <div className="text-[10px] text-muted-foreground mt-0.5">{new Date(m.sent_at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</div>
+                        <div onClick={() => navigate(`/mailbox?thread=${m.thread_id}`)} className="flex-1 min-w-0 cursor-pointer hover:opacity-80">
+                          <div className="text-sm font-medium truncate">{m.email_threads?.customer_name || m.from_email}</div>
+                          <div className="text-xs text-muted-foreground">From: {m.from_email}</div>
+                          {m.subject && <div className="text-sm mt-0.5 truncate">{m.subject}</div>}
+                        </div>
+                        <button onClick={() => markEmailDone(m.id)} className="shrink-0 text-xs px-2.5 py-1 rounded-md border border-border hover:bg-muted/50">
+                          Mark done
+                        </button>
                       </div>
-                      <div onClick={() => navigate(`/mailbox?thread=${m.thread_id}`)} className="flex-1 min-w-0 cursor-pointer hover:opacity-80">
-                        <div className="text-sm font-medium truncate">{m.email_threads?.customer_name || m.from_email}</div>
-                        <div className="text-xs text-muted-foreground">From: {m.from_email}</div>
-                        {m.subject && <div className="text-sm mt-0.5 truncate">{m.subject}</div>}
-                        <div className="text-[10px] text-primary hover:underline mt-0.5">Open in mailbox to reply →</div>
-                      </div>
-                      <button onClick={() => markEmailDone(m.id)} className="shrink-0 text-xs px-2 py-1 rounded border border-border hover:bg-muted/40">Mark done</button>
-                    </div>
-                  );
-                })}
-              </div>
-            ))
-          )}
-        </CardContent>
-      </Card>
+                    );
+                  })}
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+      )}
 
-      </>)}
-
-      {/* Reminders */}
       <Card className="bg-card">
-        <CardHeader className="pb-2"><CardTitle className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">Reminders</CardTitle></CardHeader>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Reminders</CardTitle>
+        </CardHeader>
         <CardContent className="space-y-5">
           {isLoading ? (
-            <p className="text-sm text-muted-foreground py-4 text-center">Loading…</p>
+            <div className="space-y-2">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-14 w-full rounded-lg" />
+              ))}
+            </div>
           ) : remList.length === 0 ? (
-            <p className="text-sm text-muted-foreground py-4 text-center">No open reminders. Set one from a customer's Communications &amp; Notes.</p>
+            <p className="text-sm text-muted-foreground py-6 text-center">No open reminders. Set one from a customer's Communications &amp; Notes.</p>
           ) : (
             <>
-              <ReminderSection title="Overdue" items={overdue} tone="text-red-400" />
-              <ReminderSection title="Due today" items={dueToday} tone="text-amber-400" />
+              <ReminderSection title="Overdue" items={overdue} tone="text-red-600" />
+              <ReminderSection title="Due today" items={dueToday} tone="text-amber-600" />
               <ReminderSection title="Upcoming" items={upcoming} tone="text-muted-foreground" />
             </>
           )}

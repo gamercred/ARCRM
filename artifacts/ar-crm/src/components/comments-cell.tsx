@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/lib/supabase";
 import { logAudit } from "@/lib/audit";
+import { toast } from "@/hooks/use-toast";
 
 export function CommentsCell({ invoice, editable = true }: { invoice: any; editable?: boolean }) {
   const qc = useQueryClient();
@@ -21,7 +22,7 @@ export function CommentsCell({ invoice, editable = true }: { invoice: any; edita
       qc.invalidateQueries({ queryKey: ["invoices"] });
     }
     setSaving(false);
-    if (error) alert("Could not save comment: " + error.message);
+    if (error) toast({ variant: "destructive", title: "Could not save comment", description: error.message });
   }
 
   if (!editable) return <span className="text-sm break-words">{value || "—"}</span>;
