@@ -1,13 +1,13 @@
 {
   "name": "@workspace/desktop",
-  "version": "1.0.4",
+  "version": "1.0.6",
   "description": "CollectBase AR CRM Desktop Application",
   "private": true,
   "main": "main.cjs",
   "scripts": {
     "dev": "electron .",
     "pack": "electron-builder --dir",
-    "dist": "electron-builder --win",
+    "dist": "electron-builder --win --publish never",
     "release": "electron-builder --win --publish always"
   },
   "devDependencies": {
