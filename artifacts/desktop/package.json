@@ -75,7 +75,8 @@
       {
         "provider": "github",
         "owner": "gamercred",
-        "repo": "ARCRM"
+        "repo": "ARCRM",
+        "releaseType": "release"
       }
     ]
   },
