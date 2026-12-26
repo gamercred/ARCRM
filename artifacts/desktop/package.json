@@ -1,6 +1,6 @@
 {
   "name": "@workspace/desktop",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "CollectBase AR CRM Desktop Application",
   "private": true,
   "main": "main.cjs",
@@ -66,7 +66,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "CollectBase AR CRM"
+      "shortcutName": "CollectBase AR CRM",
+      "artifactName": "CollectBase-AR-CRM-Setup-${version}.${ext}"
     },
     "portable": {
       "artifactName": "CollectBase-AR-CRM-Portable-${version}.exe"

@@ -43,7 +43,12 @@ function setupAutoUpdater() {
         message: `Version ${info.version} is downloading in the background.`,
         detail: "You will be prompted to restart once the download finishes.",
       });
-      manualUpdateCheck = false;
+    }
+  });
+
+  autoUpdater.on("download-progress", (progress) => {
+    if (mainWindow && typeof progress.percent === "number") {
+      mainWindow.setProgressBar(Math.max(0, Math.min(1, progress.percent / 100)));
     }
   });
 
@@ -59,7 +64,9 @@ function setupAutoUpdater() {
   });
 
   autoUpdater.on("update-downloaded", async (info) => {
+    manualUpdateCheck = false;
     if (!mainWindow) return;
+    mainWindow.setProgressBar(-1);
     const { response } = await dialog.showMessageBox(mainWindow, {
       type: "info",
       buttons: ["Restart & Update", "Later"],
@@ -75,6 +82,7 @@ function setupAutoUpdater() {
   });
 
   autoUpdater.on("error", (err) => {
+    if (mainWindow) mainWindow.setProgressBar(-1);
     if (manualUpdateCheck && mainWindow) {
       dialog.showErrorBox(
         "Update Check Failed",
