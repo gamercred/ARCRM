@@ -1,6 +1,6 @@
 {
   "name": "@workspace/desktop",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "description": "CollectBase AR CRM Desktop Application",
   "private": true,
   "main": "main.cjs",

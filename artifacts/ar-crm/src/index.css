@@ -131,7 +131,34 @@
 }
 
 .dark {
-  /* same as above, default dark mode */
+  --background: 240 10% 6%;
+  --foreground: 0 0% 96%;
+  --border: 240 6% 18%;
+  --input: 240 6% 18%;
+  --ring: 224 84% 60%;
+
+  --card: 240 8% 10%;
+  --card-foreground: 0 0% 96%;
+  --card-border: 240 6% 18%;
+
+  --popover: 240 8% 10%;
+  --popover-foreground: 0 0% 96%;
+  --popover-border: 240 6% 18%;
+
+  --primary: 224 84% 60%;
+  --primary-foreground: 0 0% 100%;
+
+  --secondary: 240 6% 16%;
+  --secondary-foreground: 0 0% 96%;
+
+  --muted: 240 6% 15%;
+  --muted-foreground: 240 5% 65%;
+
+  --accent: 240 6% 16%;
+  --accent-foreground: 0 0% 96%;
+
+  --destructive: 0 72% 55%;
+  --destructive-foreground: 0 0% 100%;
 }
 
 @layer base {

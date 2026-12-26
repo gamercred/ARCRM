@@ -18,6 +18,8 @@ import {
   Search,
   Menu,
   X,
+  Sun,
+  Moon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AnalystPicker } from "@/components/analyst-picker";
@@ -37,6 +39,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
   const [auditName, setAuditName] = useState(() => localStorage.getItem("auditName") || "");
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    const saved = localStorage.getItem("theme");
+    return saved === "light" ? "light" : "dark";
+  });
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    localStorage.setItem("theme", theme);
+  }, [theme]);
 
   const { data: openReminders } = useQuery({
     queryKey: ["reminders-count"],
@@ -259,6 +270,15 @@ export function Layout({ children }: { children: React.ReactNode }) {
             <div className="hidden sm:block">
               <AnalystPicker />
             </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="text-muted-foreground h-8 w-8"
+              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            >
+              {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </Button>
             <Link href="/my-tasks">
               <Button variant="ghost" size="icon" className="text-muted-foreground h-8 w-8 relative" title="My Tasks">
                 <Bell className="w-4 h-4" />
