@@ -45,14 +45,37 @@ function findBody(payload) {
 }
 
 export default async function handler(req, res) {
+  if (req.method !== "POST" && req.method !== "GET") {
+    return res.status(405).json({ error: "Method not allowed" });
+  }
+
+  const cronSecret = process.env.CRON_SECRET;
+  const authHeader = req.headers.authorization || "";
+  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+
+  if (cronSecret && token === cronSecret) {
+    // Authorized via Vercel Cron secret
+  } else if (process.env.REQUIRE_AUTH === "true") {
+    if (!token) return res.status(401).json({ error: "Unauthorized" });
+    if (process.env.API_AUTH_TOKEN && token === process.env.API_AUTH_TOKEN) {
+      // Authorized via API token
+    } else if (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY) {
+      const authSupa = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
+      const { data, error } = await authSupa.auth.getUser(token);
+      if (error || !data?.user) return res.status(401).json({ error: "Unauthorized" });
+    } else {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+  }
+
   const SUPA_URL = process.env.SUPABASE_URL;
   const SUPA_KEY = process.env.SUPABASE_SERVICE_KEY;
-  if (!SUPA_URL || !SUPA_KEY) return res.status(500).json({ error: "Missing Supabase env vars" });
+  if (!SUPA_URL || !SUPA_KEY) return res.status(500).json({ error: "Server not configured" });
 
   try {
     const supabase = createClient(SUPA_URL, SUPA_KEY);
     const token = await getAccessToken();
-    if (!token) return res.status(500).json({ error: "Could not get access token" });
+    if (!token) return res.status(500).json({ error: "Failed to authenticate with email provider" });
 
     // list recent inbox messages (last 20)
     const listRes = await fetch(
@@ -60,7 +83,9 @@ export default async function handler(req, res) {
       { headers: { Authorization: `Bearer ${token}` } }
     );
     const listData = await listRes.json();
-    const ids = (listData.messages || []).map((m) => m.id);
+    const ids = (listData.messages || [])
+      .map((m) => m.id)
+      .filter((id) => typeof id === "string" && /^[a-zA-Z0-9_-]+$/.test(id));
 
     // map sender email -> customer
     const { data: contacts } = await supabase.from("customer_contacts").select("customer_id, email");
@@ -116,6 +141,7 @@ export default async function handler(req, res) {
 
     return res.status(200).json({ ok: true, scanned: ids.length, inserted });
   } catch (e) {
-    return res.status(500).json({ error: "Unexpected error", detail: String(e) });
+    console.error("Unexpected error in fetch-emails:", e);
+    return res.status(500).json({ error: "Unexpected server error" });
   }
 }

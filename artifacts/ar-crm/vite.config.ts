@@ -62,7 +62,7 @@ export default defineConfig({
     port,
     strictPort: true,
     host: "0.0.0.0",
-    allowedHosts: true,
+    allowedHosts: process.env.REPL_ID !== undefined ? true : ["localhost", "127.0.0.1"],
     proxy: { "/api": "http://localhost:8080" },
     fs: {
       strict: true,
@@ -71,6 +71,6 @@ export default defineConfig({
   preview: {
     port,
     host: "0.0.0.0",
-    allowedHosts: true,
+    allowedHosts: process.env.REPL_ID !== undefined ? true : ["localhost", "127.0.0.1"],
   },
 });

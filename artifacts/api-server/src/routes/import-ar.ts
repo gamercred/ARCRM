@@ -1,81 +1,120 @@
-import { useRef, useState } from "react";
-import * as XLSX from "xlsx";
+import { Router } from "express";
+import { db, invoicesTable, analystsTable } from "@workspace/db";
+import { eq } from "drizzle-orm";
+import { logger } from "../lib/logger";
 
-export function ImportArButton() {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
+const router = Router();
 
-  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setBusy(true);
-    try {
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { cellDates: true });
-      const ws = wb.Sheets["AR Aging"] ?? wb.Sheets[wb.SheetNames[0]];
-      const raw = XLSX.utils.sheet_to_json<any>(ws, { defval: "" });
+const MAX_IMPORT_ROWS = 5000;
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
-      const fmt = (v: any) => {
-        if (v instanceof Date) return v.toISOString().slice(0, 10);
-        const s = String(v || "");
-        return s.length >= 10 ? s.slice(0, 10) : s;
-      };
-      const num = (v: any) => {
-        const n = Number(String(v).replace(/[^0-9.-]/g, ""));
-        return isNaN(n) ? 0 : n;
-      };
+function cleanStr(v: unknown, maxLen: number): string {
+  return String(v ?? "").replace(/[\0]/g, "").trim().slice(0, maxLen);
+}
 
-      const rows = raw
-        .filter((r) => String(r["Invoice number"] || "").trim() !== "")
-        .map((r) => ({
-          customerId: r["Customer ID"],
-          customerName: r["Customer name"],
-          invoiceNumber: r["Invoice number"],
-          invoiceDate: fmt(r["Invoice date"]),
-          dueDate: fmt(r["Due date"]),
-          currency: r["Txn currency"],
-          amountUsd: num(r["Total Open (USD)"]),
-          collector: r["Collector"],
-          category: r["Category"],
-          subCategory: r["Sub Category"],
-          comments: r["Comments"],
-        }));
-
-      const resp = await fetch("/api/import-ar", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rows }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data?.error || "Import failed");
-      alert(
-        `Imported ${data.invoices} invoices and ${data.analysts} collectors. Reloading...`,
-      );
-      window.location.reload();
-    } catch (err: any) {
-      alert("Import failed: " + (err?.message || err));
-    } finally {
-      setBusy(false);
-      if (inputRef.current) inputRef.current.value = "";
-    }
+router.post("/import-ar", async (req, res) => {
+  const rows = (req.body as { rows?: unknown })?.rows;
+  if (!Array.isArray(rows) || rows.length === 0) {
+    res.status(400).json({ error: "rows array is required" });
+    return;
+  }
+  if (rows.length > MAX_IMPORT_ROWS) {
+    res.status(400).json({ error: `Maximum ${MAX_IMPORT_ROWS} rows per import` });
+    return;
   }
 
-  return (
-    <>
-      <input
-        ref={inputRef}
-        type="file"
-        accept=".xlsx,.xls"
-        onChange={handleFile}
-        style={{ display: "none" }}
-      />
-      <button
-        onClick={() => inputRef.current?.click()}
-        disabled={busy}
-        className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium disabled:opacity-50"
-      >
-        {busy ? "Importing..." : "Import AR Sheet"}
-      </button>
-    </>
-  );
-}
+  try {
+    const existingAnalysts = await db.select().from(analystsTable);
+    const analystByName = new Map(
+      existingAnalysts.map((a) => [a.name.toLowerCase(), a.id]),
+    );
+
+    let analystsCreated = 0;
+    let invoicesUpserted = 0;
+    const todayIso = new Date().toISOString().slice(0, 10);
+
+    for (const raw of rows) {
+      if (!raw || typeof raw !== "object") continue;
+      const r = raw as Record<string, unknown>;
+
+      const invoiceNumber = cleanStr(r.invoiceNumber, 100);
+      const customerId = cleanStr(r.customerId, 100);
+      const customerName = cleanStr(r.customerName, 200);
+      if (!invoiceNumber || !customerId || !customerName) continue;
+
+      const invoiceDate = cleanStr(r.invoiceDate, 10);
+      const dueDate = cleanStr(r.dueDate, 10);
+      const validIssueDate = ISO_DATE_RE.test(invoiceDate) ? invoiceDate : todayIso;
+      const validDueDate = ISO_DATE_RE.test(dueDate) ? dueDate : todayIso;
+
+      const amountNum = Number(r.amountUsd);
+      const amount = Number.isFinite(amountNum) && amountNum >= 0 ? amountNum.toFixed(2) : "0.00";
+      const currency = cleanStr(r.currency, 10) || "USD";
+      const notes = cleanStr(r.comments, 2000) || null;
+
+      let analystId: number | null = null;
+      const collectorName = cleanStr(r.collector, 120);
+      if (collectorName) {
+        const key = collectorName.toLowerCase();
+        if (analystByName.has(key)) {
+          analystId = analystByName.get(key) ?? null;
+        } else {
+          const emailSlug = collectorName.toLowerCase().replace(/[^a-z0-9]+/g, ".").replace(/^\.|\.$/g, "") || "collector";
+          const [created] = await db
+            .insert(analystsTable)
+            .values({ name: collectorName, email: `${emailSlug}@collections.local` })
+            .onConflictDoNothing()
+            .returning();
+          if (created) {
+            analystByName.set(key, created.id);
+            analystId = created.id;
+            analystsCreated++;
+          }
+        }
+      }
+
+      const existing = await db
+        .select({ id: invoicesTable.id })
+        .from(invoicesTable)
+        .where(eq(invoicesTable.id, invoiceNumber));
+
+      if (existing.length > 0) {
+        await db
+          .update(invoicesTable)
+          .set({
+            customerId,
+            customerName,
+            amount,
+            currency,
+            issueDate: validIssueDate,
+            dueDate: validDueDate,
+            analystId,
+            notes,
+            updatedAt: new Date(),
+          })
+          .where(eq(invoicesTable.id, invoiceNumber));
+      } else {
+        await db.insert(invoicesTable).values({
+          id: invoiceNumber,
+          invoiceNumber,
+          customerId,
+          customerName,
+          amount,
+          currency,
+          issueDate: validIssueDate,
+          dueDate: validDueDate,
+          analystId,
+          notes,
+        });
+      }
+      invoicesUpserted++;
+    }
+
+    res.json({ invoices: invoicesUpserted, analysts: analystsCreated });
+  } catch (err) {
+    logger.error({ err }, "AR import failed");
+    res.status(500).json({ error: "Import failed" });
+  }
+});
+
+export default router;

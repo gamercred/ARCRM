@@ -3,10 +3,13 @@
   "version": "0.0.0",
   "license": "MIT",
   "scripts": {
-    "preinstall": "sh -c 'rm -f package-lock.json yarn.lock; case \"$npm_config_user_agent\" in pnpm/*) ;; *) echo \"Use pnpm instead\" >&2; exit 1 ;; esac'",
+    "preinstall": "node -e \"const fs=require('fs'); ['package-lock.json','yarn.lock'].forEach(f=>fs.rmSync(f,{force:true})); if(!(process.env.npm_config_user_agent||'').startsWith('pnpm/')){console.error('Use pnpm instead'); process.exit(1);}\"",
     "build": "pnpm run typecheck && pnpm -r --if-present run build",
     "typecheck:libs": "tsc --build",
-    "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck"
+    "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
+    "desktop:dev": "node -e \"process.env.PORT='25141'; process.env.BASE_PATH='/'; const {execSync}=require('child_process'); execSync('corepack pnpm --filter @workspace/ar-crm run build', {stdio:'inherit'}); execSync('corepack pnpm --filter @workspace/api-server run build', {stdio:'inherit'}); execSync('corepack pnpm --filter @workspace/desktop run dev', {stdio:'inherit'});\"",
+    "desktop:dist": "node -e \"process.env.PORT='25141'; process.env.BASE_PATH='/'; const {execSync}=require('child_process'); execSync('corepack pnpm --filter @workspace/ar-crm run build', {stdio:'inherit'}); execSync('corepack pnpm --filter @workspace/api-server run build', {stdio:'inherit'}); execSync('corepack pnpm --filter @workspace/desktop run dist', {stdio:'inherit'});\"",
+    "desktop:release": "node -e \"process.env.PORT='25141'; process.env.BASE_PATH='/'; const {execSync}=require('child_process'); execSync('corepack pnpm --filter @workspace/ar-crm run build', {stdio:'inherit'}); execSync('corepack pnpm --filter @workspace/api-server run build', {stdio:'inherit'}); execSync('corepack pnpm --filter @workspace/desktop run release', {stdio:'inherit'});\""
   },
   "private": true,
   "devDependencies": {
