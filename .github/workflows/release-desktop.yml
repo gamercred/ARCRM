@@ -27,7 +27,15 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build and publish Windows installer to GitHub Releases
+      - name: Build Windows installer and update metadata
+        run: pnpm run desktop:dist
+
+      - name: Publish GitHub Release with all update assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/desktop/dist/*.exe
+            artifacts/desktop/dist/*.blockmap
+            artifacts/desktop/dist/latest.yml
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: pnpm run desktop:release
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
